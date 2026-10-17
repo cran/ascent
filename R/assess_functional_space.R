@@ -13,6 +13,10 @@
 #'   Options are \code{"variance"} or \code{"broken_stick"}. Default is \code{"variance"}.
 #' @param var_tol Numeric. Proportion of cumulative variance to retain (used
 #'   when \code{dim_retention = "variance"}). Default is 0.80.
+#' @param correction Character. \code{"none"} (default) or \code{"sqrt"}
+#'   (square root of the Gower dissimilarity; Euclidean for complete data,
+#'   Gower 1971). Use it to compare the quality of both spaces.
+#' @param type,weights Optional; passed unchanged to \code{\link[cluster]{daisy}}.
 #'
 #' @return A list of class \code{ascfcd_space} with:
 #' \describe{
@@ -37,31 +41,33 @@
 #' than 20\% of the total variation. In such cases, consider:
 #' \itemize{
 #'   \item Reviewing the trait data for problematic variables.
-#'   \item Applying a Cailliez or Lingoes correction to the distance matrix before ordination.
+#'   \item Using \code{correction = "sqrt"}: the square root of the Gower dissimilarity is Euclidean for complete data with constant weights (Gower 1971), so the PCoA has no negative eigenvalues. Its effect on the null-model tests has not been evaluated by simulation.
 #'   \item Using a different distance metric (e.g., \code{"euclidean"} for purely continuous traits).
 #' }
 #'
 #' @examples
-#' traits <- data.frame(
-#'   Mass = c(15, 30, 60, 150, 400),
-#'   Beak = c(10, 15, 28,  45,  85),
-#'   Diet = factor(c(0, 1, 1, 1, 0))
-#' )
-#' rownames(traits) <- paste0("Sp", 1:5)
+#' # Check the functional space before any analysis
+#' q <- assess_functional_space(birds_sim$traits)
 #'
-#' diag <- assess_functional_space(traits)
-#' diag
+#' # Quality >= 0.8 is adequate. FRic can only be computed in samples with more
+#' # species than retained axes.
+#' q
+#'
+#' # With quality < 0.8, compare with the Gower (1971) square-root correction
+#' assess_functional_space(birds_sim$traits, correction = "sqrt")
 #'
 #' @export
 assess_functional_space <- function(traits, dist_method = "gower",
                                      dim_retention = c("variance", "broken_stick"),
-                                     var_tol = 0.80) {
+                                     var_tol = 0.80, correction = c("none", "sqrt"),
+                                     type = NULL, weights = NULL) {
 
   dim_retention <- match.arg(dim_retention)
+  correction <- match.arg(correction)
 
-  # Compute distance and PCoA
-  d_mat <- cluster::daisy(traits, metric = dist_method)
-  pcoa_res <- stats::cmdscale(d_mat, k = nrow(traits) - 1, eig = TRUE)
+  # Compute distance and PCoA (same engine as all ASC-CFD functions)
+  d_mat <- .trait_distance(traits, dist_method, correction, type, weights)
+  pcoa_res <- .pcoa(d_mat, nrow(traits) - 1)
 
   eig_raw <- pcoa_res$eig
   eig_pos <- eig_raw[eig_raw > 1e-8]
@@ -96,7 +102,8 @@ assess_functional_space <- function(traits, dist_method = "gower",
     axis_var           = rel_var[1:k_valid],
     n_neg_eigenvalues  = n_neg,
     neg_eigenvalue_pct = neg_pct,
-    eigenvalues        = eig_raw
+    eigenvalues        = eig_raw,
+    correction         = correction
   )
   class(output) <- "ascfcd_space"
   return(output)
@@ -117,8 +124,8 @@ print.ascfcd_space <- function(x, ...) {
               x$n_neg_eigenvalues, x$neg_eigenvalue_pct))
 
   if (x$quality < 0.80) {
-    cat("\n  [!] WARNING: Quality < 80%. Consider Cailliez correction\n")
-    cat("      or reviewing trait data.\n")
+    cat("\n  [!] WARNING: Quality < 80%. Consider correction = \"sqrt\" (Gower 1971)\n")
+    cat("      in all functions, or reviewing trait data.\n")
   } else {
     cat("\n  Quality is adequate for analysis.\n")
   }

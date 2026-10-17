@@ -9,6 +9,15 @@
 #' @param dim_retention Character. Method for dimensionality reduction.
 #' @param var_tol Numeric. Proportion of cumulative variance to retain. Default is 0.80.
 #' @param na.rm Logical. Remove missing values? Default is TRUE.
+#' @param correction Character. \code{"none"} (default) builds the PCoA on the
+#'   Gower dissimilarity, as in 0.1.1. \code{"sqrt"} uses its square root, which
+#'   Gower (1971) showed to be Euclidean for complete data with constant
+#'   weights (no negative eigenvalues). Recommended when the space quality is
+#'   below 0.80. Theoretical support only: its effect on the tests has not been
+#'   evaluated by simulation, and results with and without it are not comparable.
+#' @param type,weights Optional; passed unchanged to \code{\link[cluster]{daisy}}
+#'   (e.g. to declare asymmetric binary traits or to down-weight traits coded
+#'   in several columns). Default: not used.
 #'
 #' @note
 #' **Leverage direction:** In pairwise mode, leverage is computed from
@@ -22,31 +31,37 @@
 #' @return An S3 object of class \code{ascfcd_pw}.
 #'
 #' @examples
-#' traits <- data.frame(
-#'   Mass = c(15, 30, 60, 150, 400),
-#'   Beak = c(10, 15, 28,  45,  85)
-#' )
-#' rownames(traits) <- paste0("Sp", 1:5)
+#' # Five communities along a gradient from primary forest to farmland
+#' pw <- asc_pairwise(birds_sim$traits, birds_sim$landscape)
 #'
-#' abund <- rbind(
-#'   Forest  = c(0,  5, 25, 20, 10),
-#'   Field   = c(30, 20, 10,  0,  0),
-#'   Wetland = c(5, 10, 15, 15,  5)
-#' )
+#' # One row per pair of communities; rDelta_C_pct is the centroid shift
+#' # between the two (% of the functional space)
+#' summary(pw)
 #'
-#' res_pw <- asc_pairwise(traits, abund, dist_method = "euclidean")
-#' summary(res_pw)
+#' # The three most different pairs
+#' pr <- pw$pairwise_results
+#' head(pr[order(-pr$rDelta_C_pct), c("Community_A", "Community_B", "rDelta_C_pct")], 3)
+#'
+#' # To test whether the communities differ, see the global test in ?asc_null
 #'
 #' @export
 asc_pairwise <- function(traits, abund, dist_method = "gower",
-                         dim_retention = c("variance", "broken_stick"), var_tol = 0.80, na.rm = TRUE) {
+                         dim_retention = c("variance", "broken_stick"), var_tol = 0.80, na.rm = TRUE,
+                         correction = c("none", "sqrt"), type = NULL, weights = NULL) {
 
   dim_retention <- match.arg(dim_retention)
+  correction <- match.arg(correction)
 
-  if(nrow(traits) != ncol(abund)) stop("Number of species in traits and abundances does not match.")
+  abund <- .align_species(traits, abund)
+  if (is.null(rownames(abund)) || anyDuplicated(rownames(abund))) {
+    stop("asc_pairwise() needs unique row names in 'abund' (they name the community pairs).")
+  }
+  counts <- .keep_counts(abund)
   abund_rel <- as.matrix(sweep(abund, 1, rowSums(abund, na.rm = na.rm), "/"))
 
-  fs <- .build_functional_space(traits, dist_method, dim_retention, var_tol)
+  fs <- .build_functional_space(traits, dist_method, dim_retention, var_tol,
+                                correction, type, weights)
+  .check_fric_richness(abund, fs$k_retained)
   F_mat <- fs$F_mat
 
   cwm_global <- abund_rel %*% F_mat
@@ -95,7 +110,8 @@ asc_pairwise <- function(traits, abund, dist_method = "gower",
     cwm_global = cwm_global, F_space = F_mat, k_retained = fs$k_retained,
     var_retained = fs$var_retained, axis_var = fs$axis_var,
     quality = fs$quality,
-    original_traits = traits, original_abund = abund_rel
+    original_traits = traits, original_abund = abund_rel,
+    counts = counts, correction = correction
   )
   class(output) <- "ascfcd_pw"
   return(output)

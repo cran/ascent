@@ -13,6 +13,15 @@
 #' @param dim_retention Character. Method for dimensionality reduction.
 #' @param var_tol Numeric. Proportion of cumulative variance to retain. Default is 0.80.
 #' @param na.rm Logical. Remove missing values? Default is TRUE.
+#' @param correction Character. \code{"none"} (default) builds the PCoA on the
+#'   Gower dissimilarity, as in 0.1.1. \code{"sqrt"} uses its square root, which
+#'   Gower (1971) showed to be Euclidean for complete data with constant
+#'   weights (no negative eigenvalues). Recommended when the space quality is
+#'   below 0.80. Theoretical support only: its effect on the tests has not been
+#'   evaluated by simulation, and results with and without it are not comparable.
+#' @param type,weights Optional; passed unchanged to \code{\link[cluster]{daisy}}
+#'   (e.g. to declare asymmetric binary traits or to down-weight traits coded
+#'   in several columns). Default: not used.
 #'
 #' @note
 #' **Normalization:** Delta FDis and Delta FRic are absolute differences, not
@@ -33,37 +42,38 @@
 #' @return An S3 object of class \code{ascfcd}.
 #'
 #' @examples
-#' # Simulate deforestation impact on a bird community
-#' traits <- data.frame(
-#'   Mass  = c(15, 30, 60, 150, 400),
-#'   Beak  = c(10, 15, 28,  45,  85),
-#'   Diet  = factor(c(0, 1, 1, 1, 0))
-#' )
-#' rownames(traits) <- paste0("Sp", 1:5)
+#' # birds_sim: two sites surveyed 5 times before and 5 times after an event.
+#' # At "Logged" the bird community changes; at "Control" nothing changes.
+#' res <- asc_paired(birds_sim$traits, birds_sim$counts,
+#'                   sites = birds_sim$samples$site,
+#'                   time = birds_sim$samples$time, ref_time = "Before")
 #'
-#' abund <- rbind(
-#'   Reference = c(0, 10, 25, 20, 5),
-#'   Impacted  = c(30, 15,  5,  0, 0)
-#' )
-#'
-#' res <- asc_paired(
-#'   traits, abund,
-#'   sites = c("Site1", "Site1"),
-#'   time = c("Reference", "Impacted"),
-#'   ref_time = "Reference"
-#' )
+#' # Layer1_rDeltaC is the centroid shift (% of the functional space): it is
+#' # large at "Logged" and small at "Control". The last section ("Top Functional
+#' # Drivers") lists the species that moved the centroid most (see ?asc_transitions).
 #' summary(res)
+#'
+#' \donttest{
+#' # Is each shift larger than sampling noise (A) and organised by traits (B)?
+#' res <- asc_null(res, n_perm = 99, seed = 1)
+#' summary(res)
+#' }
 #'
 #' @export
 asc_paired <- function(traits, abund, sites, time, ref_time, dist_method = "gower",
-                       dim_retention = c("variance", "broken_stick"), var_tol = 0.80, na.rm = TRUE) {
+                       dim_retention = c("variance", "broken_stick"), var_tol = 0.80, na.rm = TRUE,
+                       correction = c("none", "sqrt"), type = NULL, weights = NULL) {
 
   dim_retention <- match.arg(dim_retention)
+  correction <- match.arg(correction)
 
-  if(nrow(traits) != ncol(abund)) stop("Number of species in traits and abundances does not match.")
+  abund <- .align_species(traits, abund)
+  counts <- .keep_counts(abund)
   abund_rel <- as.matrix(sweep(abund, 1, rowSums(abund, na.rm = na.rm), "/"))
 
-  fs <- .build_functional_space(traits, dist_method, dim_retention, var_tol)
+  fs <- .build_functional_space(traits, dist_method, dim_retention, var_tol,
+                                correction, type, weights)
+  .check_fric_richness(abund, fs$k_retained)
   F_mat <- fs$F_mat
 
   cwm_global <- abund_rel %*% F_mat
@@ -132,7 +142,9 @@ asc_paired <- function(traits, abund, sites, time, ref_time, dist_method = "gowe
     F_space = F_mat, k_retained = fs$k_retained,
     var_retained = fs$var_retained, axis_var = fs$axis_var,
     quality = fs$quality,
-    original_traits = traits, original_abund = abund_rel
+    original_traits = traits, original_abund = abund_rel,
+    counts = counts, sites = sites, time = time, ref_time = ref_time,
+    correction = correction
   )
   class(output) <- "ascfcd"
   return(output)

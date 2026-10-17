@@ -8,7 +8,10 @@ assess_functional_space(
   traits,
   dist_method = "gower",
   dim_retention = c("variance", "broken_stick"),
-  var_tol = 0.8
+  var_tol = 0.8,
+  correction = c("none", "sqrt"),
+  type = NULL,
+  weights = NULL
 )
 }
 \arguments{
@@ -21,6 +24,12 @@ Options are \code{"variance"} or \code{"broken_stick"}. Default is \code{"varian
 
 \item{var_tol}{Numeric. Proportion of cumulative variance to retain (used
 when \code{dim_retention = "variance"}). Default is 0.80.}
+
+\item{correction}{Character. \code{"none"} (default) or \code{"sqrt"}
+(square root of the Gower dissimilarity; Euclidean for complete data,
+Gower 1971). Use it to compare the quality of both spaces.}
+
+\item{type, weights}{Optional; passed unchanged to \code{\link[cluster]{daisy}}.}
 }
 \value{
 A list of class \code{ascfcd_space} with:
@@ -53,19 +62,19 @@ A quality below 0.80 indicates that negative eigenvalues represent more
 than 20\\% of the total variation. In such cases, consider:
 \itemize{
 \item Reviewing the trait data for problematic variables.
-\item Applying a Cailliez or Lingoes correction to the distance matrix before ordination.
+\item Using \code{correction = "sqrt"}: the square root of the Gower dissimilarity is Euclidean for complete data with constant weights (Gower 1971), so the PCoA has no negative eigenvalues. Its effect on the null-model tests has not been evaluated by simulation.
 \item Using a different distance metric (e.g., \code{"euclidean"} for purely continuous traits).
 }
 }
 \examples{
-traits <- data.frame(
-  Mass = c(15, 30, 60, 150, 400),
-  Beak = c(10, 15, 28,  45,  85),
-  Diet = factor(c(0, 1, 1, 1, 0))
-)
-rownames(traits) <- paste0("Sp", 1:5)
+# Check the functional space before any analysis
+q <- assess_functional_space(birds_sim$traits)
 
-diag <- assess_functional_space(traits)
-diag
+# Quality >= 0.8 is adequate. FRic can only be computed in samples with more
+# species than retained axes.
+q
+
+# With quality < 0.8, compare with the Gower (1971) square-root correction
+assess_functional_space(birds_sim$traits, correction = "sqrt")
 
 }

@@ -2,68 +2,123 @@
 % Please edit documentation in R/asc_null.R
 \name{asc_null}
 \alias{asc_null}
-\title{Multi-Level Null Models for Multidimensional Functional Shifts}
+\title{Null Models for Multi-Layer Functional Shifts}
 \usage{
-asc_null(x, n_perm = 999, seed = NULL)
+asc_null(x, n_perm = 999, seed = NULL, stratum_size = 5, entities = NULL)
 }
 \arguments{
-\item{x}{An object of class \code{ascfcd} or \code{ascfcd_pw}.}
+\item{x}{An object of class \code{ascfcd} (from \code{asc_paired}) or
+\code{ascfcd_pw} (from \code{asc_pairwise}).}
 
 \item{n_perm}{Integer. Number of permutations. Default is 999.}
 
-\item{seed}{Integer. Random seed for reproducibility.}
+\item{seed}{Integer or \code{NULL}. If given, results are reproducible and
+the user's random number stream is left unchanged.}
+
+\item{stratum_size}{Integer. Number of species per abundance stratum in
+null model B. Default 5 (the validated value). Strata group species of
+similar abundance; larger values approach the unstratified permutation.}
+
+\item{entities}{Optional. An object from \code{\link{asc_entities}} or a
+named vector (names = species) giving each species' entity.}
 }
 \value{
-The original object with an appended \code{null_models} data frame.
+The input object with \code{null_models} appended: a data frame
+with one row per contrast, test and layer, and columns \code{Contrast},
+\code{Test}, \code{Layer}, \code{Observed}, \code{Null_mean},
+\code{Null_sd}, \code{SES}, \code{P_upper}, \code{P_lower} and
+\code{P_two} (two-tailed, centred on the null mean). P-values are
+\eqn{(b + 1)/(n + 1)} and are not rounded. For pairwise objects,
+\code{site_contribution} is also appended. \code{null_settings} records
+the options used. Use \code{summary()} for a reading of each test.
 }
 \description{
-Evaluates the statistical significance of functional shifts using three null models:
-Structural (Curveball), Quantitative (SAD Reshuffle), and Identity (Trait Shuffle).
+Tests each ASC-CFD layer (position, dispersion, volume) against two
+complementary null models, and dispatches on the class of \code{x}:
+\itemize{
+\item objects from \code{\link{asc_paired}} get one set of tests per
+contrast (reference vs comparison);
+\item objects from \code{\link{asc_pairwise}} get a single
+\strong{global test} over all communities at once (no p-value per pair).
 }
-\note{
-\strong{Model A (Structural):} After curveball permutation, all species present
-receive uniform relative abundance (1/S_local). This means the null distribution
-for FDis conflates the effect of taxonomic identity with the assumption of
-equitability. The SES tests whether the observed shift is extreme given
-random species composition, \emph{not} given random composition with the observed SAD.
-
-\strong{Model B (Quantitative):} Because incidence is held fixed, the convex hull
-is invariant across permutations. Delta FRic under Model B is reported as
-\code{NA} (not applicable), not zero.
-
-\strong{Model C (Identity):} Statistical power is limited when the regional species
-pool is small (< 15 species). With few species, the number of unique trait
-permutations is small, reducing the resolution of the null distribution.
-Consider increasing \code{n_perm} and interpreting marginal p-values
-(0.05 < p < 0.10) with caution.
-
-\strong{Scope:} When multiple contrasts are evaluated simultaneously, the curveball
-operates on the full stacked matrix, assuming a shared regional species pool.
-For biogeographically independent sites, run \code{asc_null()} on each
-contrast separately.
+The letters differ from version 0.1.x: A is now the sampling null model and
+B the stratified trait null model. The 0.1.x models (Curveball, SAD
+reshuffle and trait shuffle), written A0, B0 and C0 since 0.5.0, were removed.
 }
+\section{Null model A (sampling)}{
+
+H0: the communities are samples of the same community. Individuals are
+pooled and reassigned at random keeping sample sizes. When both states of
+a contrast have replicates, whole replicates are permuted instead (A by
+samples), which accounts for variation among replicates (individuals that
+are captured in groups inflate A by individuals). A needs \strong{counts of
+individuals}; with relative abundances it is skipped with a warning.
+}
+
+\section{Null model B (traits, stratified)}{
+
+H0: the shift does not depend on which traits the species have. Abundances
+are kept and species coordinates are permuted only among species of similar
+abundance (groups of \code{stratum_size} species ranked by mean abundance).
+Stratification removes the bias of unrestricted trait permutation in
+empirical trait spaces. Upper tail: the shift is directed by traits.
+Lower tail: the shift is smaller than expected from the traits
+(compensation). B has low power for compensation between similar species:
+use \code{entities} for that. In the validation, B was slightly liberal for
+dispersion (6.5\\% false positives at alpha = 0.05) and when individuals are
+captured in groups (7.2\\%); interpret p-values close to 0.05 with caution.
+\code{stratum_size = Inf} gives the unstratified permutation among the
+species present, which was biased in empirical trait spaces and is not
+recommended.
+}
+
+\section{Entities}{
+
+With \code{entities} (from \code{\link{asc_entities}} or a named vector
+assigning each species to an entity), A is repeated on counts summed by
+entity. "A significant for species but not for entities", together with a
+large fraction of the shift occurring within entities
+(\code{\link{asc_transitions}}), indicates replacement among functionally
+similar species (redundancy or compensation).
+}
+
+\section{Global test (pairwise objects)}{
+
+Statistics: mean distance of the community centroids to their common
+centroid (position), and the standard deviation among communities of FDis
+(dispersion) and FRic (volume). A global reassigns individuals among
+communities; B global applies one stratified trait permutation to all
+communities. Upper tail of A: communities differ more than samples of one
+community. Upper tail of B: the variation is organised by traits. Lower
+tail of B: less variation than expected from the traits (compensation among
+communities). The distance of each community to the common centroid is
+returned as a descriptive contribution.
+}
+
 \examples{
 \donttest{
-traits <- data.frame(
-  Mass = c(15, 30, 60, 150, 400),
-  Beak = c(10, 15, 28,  45,  85),
-  Diet = factor(c(0, 1, 1, 1, 0))
-)
-rownames(traits) <- paste0("Sp", 1:5)
+# Paired contrasts (see ?birds_sim): five surveys per state at each site
+res <- asc_paired(birds_sim$traits, birds_sim$counts,
+                  sites = birds_sim$samples$site,
+                  time = birds_sim$samples$time, ref_time = "Before")
+res <- asc_null(res, n_perm = 99, seed = 1)
 
-abund <- rbind(
-  Reference = c(0, 10, 25, 20, 5),
-  Impacted  = c(30, 15,  5,  0, 0)
-)
+# The Reading column interprets each test. At "Logged", A (sampling) and
+# B (traits) detect the shift in position: the change is real and directed
+# by the species' traits. At "Control" there is no evidence of change.
+summary(res)
 
-res <- asc_paired(
-  traits, abund,
-  sites = c("S1", "S1"),
-  time = c("Reference", "Impacted"),
-  ref_time = "Reference"
-)
-res <- asc_null(res, n_perm = 99, seed = 42)
-res$null_models
+# The full table (one row per contrast, test and layer)
+res$null_models[res$null_models$Layer == "Position", ]
+
+# Many communities: one global test per layer instead of one p per pair
+pw <- asc_pairwise(birds_sim$traits, birds_sim$landscape)
+pw <- asc_null(pw, n_perm = 99, seed = 1)
+summary(pw)
 }
 
+}
+\references{
+Gower, J. C. (1971). A general coefficient of similarity and some of its
+properties. Biometrics, 27, 857-871.
 }
