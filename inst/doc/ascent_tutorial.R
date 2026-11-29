@@ -20,7 +20,9 @@ head(traits)
 table(samples$site, samples$time)
 
 ## ----space--------------------------------------------------------------------
-assess_functional_space(traits)
+q <- assess_functional_space(traits)
+q
+summary(q)
 
 ## ----paired-------------------------------------------------------------------
 res <- asc_paired(traits, counts,
@@ -28,6 +30,17 @@ res <- asc_paired(traits, counts,
                   ref_time = "Before")
 res <- asc_null(res, n_perm = 199, seed = 1)
 summary(res)
+
+## ----trait_shifts-------------------------------------------------------------
+res$trait_shifts
+
+## ----blocks-------------------------------------------------------------------
+# Suppose the k-th survey before and after the event was made in the same survey round
+round <- ave(seq_len(nrow(samples)), samples$site, samples$time, FUN = seq_along)
+res_b <- asc_paired(traits, counts, sites = samples$site, time = samples$time,
+                    ref_time = "Before", blocks = round)
+res_b <- asc_null(res_b, n_perm = 199, seed = 1)
+res_b$null_settings$permutation
 
 ## ----paired_table, echo = FALSE-----------------------------------------------
 nm <- res$null_models
